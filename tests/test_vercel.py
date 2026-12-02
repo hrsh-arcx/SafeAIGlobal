@@ -35,6 +35,15 @@ class VercelEntryTests(unittest.TestCase):
                 self.assertEqual(response.status, 200)
                 self.assertIn(b"Wallet Playground", response.read())
 
+    def test_application_dispatch_does_not_call_vercel_runtime_hook(self):
+        # Vercel installs a handle_request wrapper which invokes do_GET. Calling
+        # that hook again from do_GET would recurse rather than serve the route.
+        with patch.object(index.handler, "handle_request", create=True) as runtime_hook:
+            with urlopen(self.url + "/", timeout=5) as response:
+                self.assertEqual(response.status, 200)
+                self.assertIn(b"Wallet Playground", response.read())
+            runtime_hook.assert_not_called()
+
     def test_missing_database_fails_clearly_instead_of_using_temporary_sqlite(self):
         with patch.object(index, "_service", None), patch.dict("os.environ", {}, clear=True):
             with self.assertRaises(HTTPError) as caught:

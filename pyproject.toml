@@ -1,3 +1,10 @@
+[project]
+name = "safeai-wallet"
+version = "0.1.0"
+description = "A small wallet API with atomic transfers and durable retry receipts"
+requires-python = ">=3.11"
+dependencies = ["psycopg[binary]==3.3.9"]
+
 [tool.ruff]
 target-version = "py311"
 line-length = 100

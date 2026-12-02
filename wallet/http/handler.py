@@ -58,7 +58,7 @@ class WalletHandler(BaseHTTPRequestHandler):
         return self.server.service
 
     def do_GET(self) -> None:
-        self.handle_request()
+        self.dispatch_request()
 
     do_POST = do_GET
     do_PUT = do_GET
@@ -67,7 +67,9 @@ class WalletHandler(BaseHTTPRequestHandler):
     do_OPTIONS = do_GET
     do_HEAD = do_GET
 
-    def handle_request(self) -> None:
+    def dispatch_request(self) -> None:
+        # Vercel wraps BaseHTTPRequestHandler.handle_request for its own runtime
+        # dispatch. Keep our application dispatcher separate from that hook.
         self.request_id = str(uuid4())
         try:
             self.route()
