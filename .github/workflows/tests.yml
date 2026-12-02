@@ -35,7 +35,9 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
-      - run: python -m pip install -r requirements.txt
+      - run: python -m pip install -r requirements-dev.txt
+      - run: ruff check .
+      - run: ruff format --check .
       - run: python -m unittest discover -v
       - run: node --test tests/money.test.mjs
       - run: node --check wallet/static/app.js

@@ -1,18 +1,19 @@
 """SQLite setup and explicit, short-lived connection/transaction scopes."""
 
 import sqlite3
+from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
+from typing import Literal
+
+from ..errors import ApplicationError, ErrorCode
+from ..validation import MAX_BALANCE_PAISE
 
 
-# SQLite INTEGER supports more, but API consumers also use JavaScript Number.
-MAX_BALANCE_PAISE = 2**53 - 1
+class SQLiteDatabase:
+    account_order: Literal["rowid", "created_order"] = "rowid"
 
-
-class Database:
-    account_order = "rowid"
-
-    def __init__(self, path):
+    def __init__(self, path: str | Path) -> None:
         self.path = Path(path)
         self.path.parent.mkdir(parents=True, exist_ok=True)
         with self.connection() as connection:
@@ -45,7 +46,7 @@ class Database:
             """)
 
     @contextmanager
-    def connection(self):
+    def connection(self) -> Iterator[sqlite3.Connection]:
         # No connection is shared across HTTP worker threads. Autocommit reads;
         # writes use the explicit transaction scope below.
         connection = sqlite3.connect(self.path, timeout=5, isolation_level=None)
@@ -53,11 +54,17 @@ class Database:
         connection.execute("PRAGMA foreign_keys = ON")
         try:
             yield connection
+        except sqlite3.OperationalError as error:
+            if "locked" in str(error).lower() or "busy" in str(error).lower():
+                raise ApplicationError(
+                    ErrorCode.DATABASE_BUSY, "The wallet is busy. Please retry shortly."
+                ) from error
+            raise
         finally:
             connection.close()
 
     @contextmanager
-    def transaction(self):
+    def transaction(self) -> Iterator[sqlite3.Connection]:
         with self.connection() as connection:
             # Acquire the writer lock before reading balances. Competing writers
             # wait, then evaluate their guards against the committed balance.

@@ -1,35 +1,36 @@
 """Optional durable backend for Vercel; SQLite stays the local default."""
 
-from contextlib import contextmanager
 import re
+from collections.abc import Iterator, Sequence
+from contextlib import contextmanager
+from typing import Any, Literal
 
 import psycopg
-from psycopg.rows import dict_row
 from psycopg import sql
+from psycopg.rows import dict_row
 
-from .database import MAX_BALANCE_PAISE
-from .service import WalletError
-
+from ..errors import ApplicationError, ErrorCode
+from ..validation import MAX_BALANCE_PAISE
 
 # Match SQLite's one-writer semantics across independent function instances.
 # Transaction-scoped locks are released on commit, rollback, or disconnection.
 WALLET_WRITE_LOCK = 0x534146454149
 
 
-class Connection:
+class PostgresConnection:
     """Adapt the wallet's controlled qmark SQL to psycopg's parameter style."""
 
-    def __init__(self, raw):
+    def __init__(self, raw: psycopg.Connection) -> None:
         self.raw = raw
 
-    def execute(self, query, parameters=()):
+    def execute(self, query: str, parameters: Sequence[Any] = ()) -> psycopg.Cursor:
         return self.raw.execute(query.replace("?", "%s"), parameters)
 
 
 class PostgresDatabase:
-    account_order = "created_order"
+    account_order: Literal["rowid", "created_order"] = "created_order"
 
-    def __init__(self, url, schema="public"):
+    def __init__(self, url: str, schema: str = "public") -> None:
         if not re.fullmatch(r"[a-z_][a-z0-9_]{0,62}", schema):
             raise ValueError("Invalid database schema name")
         self.url = url
@@ -68,21 +69,28 @@ class PostgresDatabase:
             """)
 
     @contextmanager
-    def connection(self):
+    def connection(self) -> Iterator[PostgresConnection]:
         try:
-            with psycopg.connect(self.url, autocommit=True, row_factory=dict_row, connect_timeout=5) as raw:
+            with psycopg.connect(
+                self.url, autocommit=True, row_factory=dict_row, connect_timeout=5
+            ) as raw:
                 # Keep settings transaction-local, including with Neon/PgBouncer
                 # transaction pooling. Reads also finish before connection close.
                 with raw.transaction():
                     raw.execute("SET LOCAL statement_timeout = '10s'")
                     raw.execute("SET LOCAL lock_timeout = '5s'")
-                    raw.execute(sql.SQL("SET LOCAL search_path TO {}").format(sql.Identifier(self.schema)))
-                    yield Connection(raw)
+                    raw.execute(
+                        sql.SQL("SET LOCAL search_path TO {}").format(sql.Identifier(self.schema))
+                    )
+                    yield PostgresConnection(raw)
         except (psycopg.OperationalError, psycopg.errors.QueryCanceled) as error:
-            raise WalletError(503, "database_unavailable", "Wallet storage is temporarily unavailable. Please retry shortly.") from error
+            raise ApplicationError(
+                ErrorCode.DATABASE_UNAVAILABLE,
+                "Wallet storage is temporarily unavailable. Please retry shortly.",
+            ) from error
 
     @contextmanager
-    def transaction(self):
+    def transaction(self) -> Iterator[PostgresConnection]:
         with self.connection() as connection:
             connection.execute("SELECT pg_advisory_xact_lock(?)", (WALLET_WRITE_LOCK,))
             yield connection

@@ -10,8 +10,8 @@ from pathlib import Path
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
-from wallet.database import MAX_BALANCE_PAISE
 from wallet.server import WalletServer
+from wallet.validation import MAX_BALANCE_PAISE
 
 
 class WalletAPITests(unittest.TestCase):
@@ -22,7 +22,9 @@ class WalletAPITests(unittest.TestCase):
 
     def start_server(self):
         self.server = self.make_server()
-        self.thread = threading.Thread(target=self.server.serve_forever, kwargs={"poll_interval": 0.02}, daemon=True)
+        self.thread = threading.Thread(
+            target=self.server.serve_forever, kwargs={"poll_interval": 0.02}, daemon=True
+        )
         self.thread.start()
         self.base_url = f"http://127.0.0.1:{self.server.server_port}"
 
@@ -39,8 +41,15 @@ class WalletAPITests(unittest.TestCase):
         self.directory.cleanup()
 
     def request(self, method, path, body=None, headers=None, raw=None):
-        payload = raw if raw is not None else (json.dumps(body).encode() if body is not None else None)
-        request = Request(self.base_url + path, data=payload, method=method, headers={"Content-Type": "application/json", **(headers or {})})
+        payload = (
+            raw if raw is not None else (json.dumps(body).encode() if body is not None else None)
+        )
+        request = Request(
+            self.base_url + path,
+            data=payload,
+            method=method,
+            headers={"Content-Type": "application/json", **(headers or {})},
+        )
         try:
             response = urlopen(request, timeout=10)
         except HTTPError as error:
@@ -55,10 +64,17 @@ class WalletAPITests(unittest.TestCase):
         return account["id"]
 
     def deposit(self, account, amount, **kwargs):
-        return self.request("POST", f"/api/accounts/{account}/deposits", {"amount_paise": amount}, **kwargs)
+        return self.request(
+            "POST", f"/api/accounts/{account}/deposits", {"amount_paise": amount}, **kwargs
+        )
 
     def transfer(self, source, destination, amount, **kwargs):
-        return self.request("POST", "/api/transfers", {"from_account_id": source, "to_account_id": destination, "amount_paise": amount}, **kwargs)
+        return self.request(
+            "POST",
+            "/api/transfers",
+            {"from_account_id": source, "to_account_id": destination, "amount_paise": amount},
+            **kwargs,
+        )
 
     def balance(self, account):
         status, body = self.request("GET", f"/api/accounts/{account}")
@@ -86,7 +102,10 @@ class WalletAPITests(unittest.TestCase):
     def test_amount_validation_for_deposits_and_transfers(self):
         source, destination = self.create(), self.create("Ravi")
         for amount in (0, -1, 1.5, True, False, "100", None, MAX_BALANCE_PAISE + 1):
-            for operation in (lambda: self.deposit(source, amount), lambda: self.transfer(source, destination, amount)):
+            for operation in (
+                lambda amount=amount: self.deposit(source, amount),
+                lambda amount=amount: self.transfer(source, destination, amount),
+            ):
                 with self.subTest(amount=amount, operation=operation):
                     status, body = operation()
                     self.assertEqual(status, 400)
@@ -94,17 +113,37 @@ class WalletAPITests(unittest.TestCase):
         self.assertEqual((self.balance(source), self.balance(destination)), (0, 0))
 
     def test_invalid_json_fields_and_names(self):
-        for raw in (b'{', b'{"name":"A","name":"B"}', b'{"name":NaN}', b'\xff', b'[' * 1100):
+        for raw in (b"{", b'{"name":"A","name":"B"}', b'{"name":NaN}', b"\xff", b"[" * 1100):
             with self.subTest(raw=raw[:30]):
                 status, body = self.request("POST", "/api/accounts", raw=raw)
                 self.assertEqual((status, body["error"]["code"]), (400, "invalid_json"))
-        for body in ([], None, {}, {"name": "A", "extra": 1}, {"name": " "}, {"name": True}, {"name": "A" * 81}, {"name": "A\nB"}, {"name": "\ud800"}):
+        for body in (
+            [],
+            None,
+            {},
+            {"name": "A", "extra": 1},
+            {"name": " "},
+            {"name": True},
+            {"name": "A" * 81},
+            {"name": "A\nB"},
+            {"name": "\ud800"},
+        ):
             with self.subTest(body=body):
-                self.assertEqual(self.request("POST", "/api/accounts", body=body, raw=b"null" if body is None else None)[0], 400)
+                self.assertEqual(
+                    self.request(
+                        "POST", "/api/accounts", body=body, raw=b"null" if body is None else None
+                    )[0],
+                    400,
+                )
 
     def test_missing_accounts_and_self_transfers(self):
         account = self.create()
-        for result in (self.request("GET", "/api/accounts/missing"), self.deposit("missing", 1), self.transfer(account, "missing", 1), self.transfer("missing", account, 1)):
+        for result in (
+            self.request("GET", "/api/accounts/missing"),
+            self.deposit("missing", 1),
+            self.transfer(account, "missing", 1),
+            self.transfer("missing", account, 1),
+        ):
             self.assertEqual((result[0], result[1]["error"]["code"]), (404, "account_not_found"))
         status, body = self.transfer(account, account, 1)
         self.assertEqual((status, body["error"]["code"]), (400, "self_transfer"))
@@ -115,10 +154,16 @@ class WalletAPITests(unittest.TestCase):
         self.assertEqual(self.deposit(source, 100)[0], 200)
         self.assertEqual(self.deposit(destination, MAX_BALANCE_PAISE)[0], 200)
         for result in (self.deposit(destination, 1), self.transfer(source, destination, 1)):
-            self.assertEqual((result[0], result[1]["error"]["code"]), (409, "balance_limit_exceeded"))
-        self.assertEqual((self.balance(source), self.balance(destination)), (100, MAX_BALANCE_PAISE))
-        with self.server.wallet.database.connection() as connection:
-            self.assertEqual(connection.execute("SELECT COUNT(*) AS count FROM transfers").fetchone()["count"], 0)
+            self.assertEqual(
+                (result[0], result[1]["error"]["code"]), (409, "balance_limit_exceeded")
+            )
+        self.assertEqual(
+            (self.balance(source), self.balance(destination)), (100, MAX_BALANCE_PAISE)
+        )
+        with self.server.service.database.connection() as connection:
+            self.assertEqual(
+                connection.execute("SELECT COUNT(*) AS count FROM transfers").fetchone()["count"], 0
+            )
 
     def test_competing_transfers_cannot_overdraw_shared_source(self):
         source = self.create()
@@ -133,7 +178,13 @@ class WalletAPITests(unittest.TestCase):
         with ThreadPoolExecutor(max_workers=len(recipients)) as pool:
             results = list(pool.map(spend, recipients))
         self.assertEqual(sorted(status for status, _ in results), [201] + [409] * 7)
-        self.assertTrue(all(body["error"]["code"] == "insufficient_funds" for status, body in results if status == 409))
+        self.assertTrue(
+            all(
+                body["error"]["code"] == "insufficient_funds"
+                for status, body in results
+                if status == 409
+            )
+        )
         self.assertEqual(self.balance(source), 0)
         self.assertEqual(sum(self.balance(recipient) for recipient in recipients), 100)
 
@@ -148,7 +199,10 @@ class WalletAPITests(unittest.TestCase):
     def test_route_and_transport_errors(self):
         self.assertEqual(self.request("GET", "/api/missing")[0], 404)
         self.assertEqual(self.request("PUT", "/api/accounts", {})[0], 405)
-        self.assertEqual(self.request("POST", "/api/accounts", {}, headers={"Content-Type": "text/plain"})[0], 415)
+        self.assertEqual(
+            self.request("POST", "/api/accounts", {}, headers={"Content-Type": "text/plain"})[0],
+            415,
+        )
         self.assertEqual(self.request("POST", "/api/accounts", raw=b" " * 16_385)[0], 413)
 
     def test_deposit_replay_returns_original_response_even_after_later_changes(self):
@@ -212,15 +266,19 @@ class WalletAPITests(unittest.TestCase):
 
         def transfer_once(_):
             barrier.wait(timeout=5)
-            return self.transfer(source, destination, 100, headers={"Idempotency-Key": "parallel-transfer"})
+            return self.transfer(
+                source, destination, 100, headers={"Idempotency-Key": "parallel-transfer"}
+            )
 
         with ThreadPoolExecutor(max_workers=8) as pool:
             results = list(pool.map(transfer_once, range(8)))
         self.assertTrue(all(result == results[0] for result in results))
         self.assertEqual(results[0][0], 201)
         self.assertEqual((self.balance(source), self.balance(destination)), (0, 100))
-        with self.server.wallet.database.connection() as connection:
-            self.assertEqual(connection.execute("SELECT COUNT(*) AS count FROM transfers").fetchone()["count"], 1)
+        with self.server.service.database.connection() as connection:
+            self.assertEqual(
+                connection.execute("SELECT COUNT(*) AS count FROM transfers").fetchone()["count"], 1
+            )
 
     def test_competing_credits_respect_maximum_balance(self):
         source, other, destination = self.create(), self.create("Ravi"), self.create("Nia")
@@ -242,25 +300,38 @@ class WalletAPITests(unittest.TestCase):
     def test_receipt_write_failure_rolls_back_entire_transfer(self):
         source, destination = self.create(), self.create("Ravi")
         self.deposit(source, 100)
-        with self.server.wallet.database.connection() as connection:
+        with self.server.service.database.connection() as connection:
             self.install_failing_receipt_trigger(connection)
-        with self.assertLogs("wallet.server", level="ERROR"):
-            status, body = self.transfer(source, destination, 100, headers={"Idempotency-Key": "rollback"})
+        with self.assertLogs("wallet.http.handler", level="ERROR"):
+            status, body = self.transfer(
+                source, destination, 100, headers={"Idempotency-Key": "rollback"}
+            )
         self.assertEqual((status, body["error"]["code"]), (500, "internal_error"))
         self.assertEqual((self.balance(source), self.balance(destination)), (100, 0))
-        with self.server.wallet.database.connection() as connection:
-            self.assertEqual(connection.execute("SELECT COUNT(*) AS count FROM transfers").fetchone()["count"], 0)
-            self.assertEqual(connection.execute("SELECT COUNT(*) AS count FROM operation_receipts").fetchone()["count"], 0)
+        with self.server.service.database.connection() as connection:
+            self.assertEqual(
+                connection.execute("SELECT COUNT(*) AS count FROM transfers").fetchone()["count"], 0
+            )
+            self.assertEqual(
+                connection.execute("SELECT COUNT(*) AS count FROM operation_receipts").fetchone()[
+                    "count"
+                ],
+                0,
+            )
 
     def install_failing_receipt_trigger(self, connection):
-        connection.execute("CREATE TRIGGER fail_receipt BEFORE INSERT ON operation_receipts BEGIN SELECT RAISE(ABORT, 'simulated write failure'); END")
+        connection.execute(
+            "CREATE TRIGGER fail_receipt BEFORE INSERT ON operation_receipts BEGIN SELECT RAISE(ABORT, 'simulated write failure'); END"
+        )
 
     def test_database_constraint_rejects_invalid_balance(self):
         account = self.create()
-        with self.server.wallet.database.connection() as connection:
+        with self.server.service.database.connection() as connection:
             for amount in (-1, MAX_BALANCE_PAISE + 1, 1.5):
                 with self.subTest(amount=amount), self.assertRaises(sqlite3.IntegrityError):
-                    connection.execute("UPDATE accounts SET balance_paise = ? WHERE id = ?", (amount, account))
+                    connection.execute(
+                        "UPDATE accounts SET balance_paise = ? WHERE id = ?", (amount, account)
+                    )
 
     def test_invalid_idempotency_keys(self):
         account = self.create()

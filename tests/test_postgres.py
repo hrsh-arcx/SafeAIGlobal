@@ -5,11 +5,14 @@ import unittest
 from uuid import uuid4
 
 from tests import test_api
-from wallet.database import MAX_BALANCE_PAISE
 from wallet.server import WalletServer
+from wallet.validation import MAX_BALANCE_PAISE
 
 
-@unittest.skipUnless(os.environ.get("WALLET_TEST_POSTGRES_URL"), "Set WALLET_TEST_POSTGRES_URL for Postgres integration tests")
+@unittest.skipUnless(
+    os.environ.get("WALLET_TEST_POSTGRES_URL"),
+    "Set WALLET_TEST_POSTGRES_URL for Postgres integration tests",
+)
 class PostgresAPITests(test_api.WalletAPITests):
     def setUp(self):
         import psycopg
@@ -28,10 +31,12 @@ class PostgresAPITests(test_api.WalletAPITests):
 
         # Only this test's randomly named schema is ever removed.
         with psycopg.connect(self.url, autocommit=True) as connection:
-            connection.execute(sql.SQL("DROP SCHEMA {} CASCADE").format(sql.Identifier(self.schema)))
+            connection.execute(
+                sql.SQL("DROP SCHEMA {} CASCADE").format(sql.Identifier(self.schema))
+            )
 
     def make_server(self):
-        from wallet.postgres import PostgresDatabase
+        from wallet.persistence.postgres import PostgresDatabase
 
         database = PostgresDatabase(self.url, schema=self.schema)
         return WalletServer(("127.0.0.1", 0), database=database)
@@ -53,5 +58,7 @@ class PostgresAPITests(test_api.WalletAPITests):
         account = self.create()
         for amount in (-1, MAX_BALANCE_PAISE + 1):
             with self.subTest(amount=amount), self.assertRaises(psycopg.errors.CheckViolation):
-                with self.server.wallet.database.connection() as connection:
-                    connection.execute("UPDATE accounts SET balance_paise = ? WHERE id = ?", (amount, account))
+                with self.server.service.database.connection() as connection:
+                    connection.execute(
+                        "UPDATE accounts SET balance_paise = ? WHERE id = ?", (amount, account)
+                    )
