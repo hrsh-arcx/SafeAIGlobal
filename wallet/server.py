@@ -42,6 +42,10 @@ class WalletHandler(BaseHTTPRequestHandler):
     server_version = "WalletPlayground/1.0"
     sys_version = ""
 
+    def setup(self):
+        super().setup()
+        self.connection.settimeout(10)
+
     def do_GET(self):
         self.handle_request()
 
@@ -98,10 +102,10 @@ class WalletHandler(BaseHTTPRequestHandler):
             else:
                 self.send_json(201, wallet.create_account(self.read_json()))
         elif path == "/api/transfers":
-            self.send_json(201, wallet.transfer(self.read_json()))
+            self.send_json(*wallet.transfer(self.read_json(), self.idempotency_key()))
         elif account_match:
             if account_match[2]:
-                self.send_json(200, wallet.deposit(account_match[1], self.read_json()))
+                self.send_json(*wallet.deposit(account_match[1], self.read_json(), self.idempotency_key()))
             else:
                 self.send_json(200, wallet.account(account_match[1]))
         else:
@@ -111,6 +115,12 @@ class WalletHandler(BaseHTTPRequestHandler):
                 "/styles.css": ("styles.css", "text/css; charset=utf-8"),
             }[path]
             self.send_bytes(200, (STATIC_DIR / filename).read_bytes(), content_type)
+
+    def idempotency_key(self):
+        keys = self.headers.get_all("Idempotency-Key", [])
+        if len(keys) > 1:
+            raise WalletError(400, "invalid_idempotency_key", "Send a single Idempotency-Key header.")
+        return keys[0] if keys else None
 
     def read_json(self):
         if self.headers.get("Transfer-Encoding"):

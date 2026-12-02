@@ -32,6 +32,14 @@ class Database:
                                AND amount_paise BETWEEN 1 AND {MAX_BALANCE_PAISE}),
                     CHECK (from_account_id != to_account_id)
                 );
+                CREATE TABLE IF NOT EXISTS operation_receipts (
+                    scope TEXT NOT NULL,
+                    idempotency_key TEXT NOT NULL,
+                    request_json TEXT NOT NULL,
+                    response_status INTEGER NOT NULL,
+                    response_json TEXT NOT NULL,
+                    PRIMARY KEY (scope, idempotency_key)
+                );
             """)
 
     @contextmanager

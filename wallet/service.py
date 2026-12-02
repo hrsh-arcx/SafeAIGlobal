@@ -1,5 +1,6 @@
 """Wallet rules and atomic operations, independent of HTTP."""
 
+import json
 from uuid import uuid4
 
 from .database import MAX_BALANCE_PAISE
@@ -49,7 +50,7 @@ class Wallet:
         validate_body(body, ("name",))
         name = body["name"]
         if (not isinstance(name, str) or not 1 <= len(name.strip()) <= 80
-                or any(ord(character) < 32 or ord(character) == 127 for character in name)):
+                or any(ord(character) < 32 or ord(character) == 127 or 0xD800 <= ord(character) <= 0xDFFF for character in name)):
             raise WalletError(400, "invalid_name", "Use a name of 1 to 80 characters without control characters.")
         with self.database.transaction() as connection:
             account_id = str(uuid4())
@@ -64,11 +65,34 @@ class Wallet:
         with self.database.connection() as connection:
             return get_account(connection, account_id)
 
-    def deposit(self, account_id, body):
+    def mutate(self, scope, key, parameters, status, operation):
+        if key is not None and (not isinstance(key, str) or not 1 <= len(key) <= 128
+                                or any(not 33 <= ord(character) <= 126 for character in key)):
+            raise WalletError(400, "invalid_idempotency_key", "Idempotency-Key must contain 1 to 128 visible ASCII characters without spaces.")
+        request_json = json.dumps(parameters, sort_keys=True, separators=(",", ":"))
+        with self.database.transaction() as connection:
+            if key is not None:
+                receipt = connection.execute(
+                    "SELECT * FROM operation_receipts WHERE scope = ? AND idempotency_key = ?", (scope, key),
+                ).fetchone()
+                if receipt is not None:
+                    if receipt["request_json"] != request_json:
+                        raise WalletError(409, "idempotency_conflict", "This Idempotency-Key was already used with different parameters.")
+                    return receipt["response_status"], json.loads(receipt["response_json"])
+            response = operation(connection)
+            if key is not None:
+                connection.execute(
+                    "INSERT INTO operation_receipts (scope, idempotency_key, request_json, response_status, response_json) VALUES (?, ?, ?, ?, ?)",
+                    (scope, key, request_json, status, json.dumps(response, separators=(",", ":"))),
+                )
+            return status, response
+
+    def deposit(self, account_id, body, key=None):
         validate_body(body, ("amount_paise",))
         amount = body["amount_paise"]
         validate_amount(amount)
-        with self.database.transaction() as connection:
+
+        def apply(connection):
             get_account(connection, account_id)
             changed = connection.execute(
                 "UPDATE accounts SET balance_paise = balance_paise + ? WHERE id = ? AND balance_paise <= ?",
@@ -78,7 +102,9 @@ class Wallet:
                 raise WalletError(409, "balance_limit_exceeded", "This deposit would exceed the maximum account balance.")
             return get_account(connection, account_id)
 
-    def transfer(self, body):
+        return self.mutate(f"deposit:{account_id}", key, body, 200, apply)
+
+    def transfer(self, body, key=None):
         validate_body(body, ("from_account_id", "to_account_id", "amount_paise"))
         source, destination, amount = body["from_account_id"], body["to_account_id"], body["amount_paise"]
         validate_account_id(source)
@@ -86,7 +112,8 @@ class Wallet:
         validate_amount(amount)
         if source == destination:
             raise WalletError(400, "self_transfer", "Choose two different accounts.")
-        with self.database.transaction() as connection:
+
+        def apply(connection):
             get_account(connection, source)
             get_account(connection, destination)
             debited = connection.execute(
@@ -112,3 +139,5 @@ class Wallet:
                 "from_account": get_account(connection, source),
                 "to_account": get_account(connection, destination),
             }
+
+        return self.mutate(f"transfer:{source}", key, body, 201, apply)

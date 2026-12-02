@@ -1,6 +1,7 @@
 """Real HTTP requests against an isolated, file-backed database per test."""
 
 import json
+import sqlite3
 import tempfile
 import threading
 import unittest
@@ -94,7 +95,7 @@ class WalletAPITests(unittest.TestCase):
             with self.subTest(raw=raw[:30]):
                 status, body = self.request("POST", "/api/accounts", raw=raw)
                 self.assertEqual((status, body["error"]["code"]), (400, "invalid_json"))
-        for body in ([], None, {}, {"name": "A", "extra": 1}, {"name": " "}, {"name": True}, {"name": "A" * 81}, {"name": "A\nB"}):
+        for body in ([], None, {}, {"name": "A", "extra": 1}, {"name": " "}, {"name": True}, {"name": "A" * 81}, {"name": "A\nB"}, {"name": "\ud800"}):
             with self.subTest(body=body):
                 self.assertEqual(self.request("POST", "/api/accounts", body=body, raw=b"null" if body is None else None)[0], 400)
 
@@ -146,6 +147,129 @@ class WalletAPITests(unittest.TestCase):
         self.assertEqual(self.request("PUT", "/api/accounts", {})[0], 405)
         self.assertEqual(self.request("POST", "/api/accounts", {}, headers={"Content-Type": "text/plain"})[0], 415)
         self.assertEqual(self.request("POST", "/api/accounts", raw=b" " * 16_385)[0], 413)
+
+    def test_deposit_replay_returns_original_response_even_after_later_changes(self):
+        account = self.create()
+        first = self.deposit(account, 100, headers={"Idempotency-Key": "deposit-1"})
+        self.deposit(account, 50)
+        retry = self.deposit(account, 100, headers={"Idempotency-Key": "deposit-1"})
+        self.assertEqual(first, retry)
+        self.assertEqual(self.balance(account), 150)
+        status, body = self.deposit(account, 200, headers={"Idempotency-Key": "deposit-1"})
+        self.assertEqual((status, body["error"]["code"]), (409, "idempotency_conflict"))
+        self.assertEqual(self.balance(account), 150)
+
+    def test_transfer_replay_and_mismatched_key_reuse(self):
+        source, destination, other = self.create(), self.create("Ravi"), self.create("Nia")
+        self.deposit(source, 500)
+        headers = {"Idempotency-Key": "transfer-1"}
+        first = self.transfer(source, destination, 100, headers=headers)
+        self.assertEqual(first[0], 201)
+        self.assertEqual(self.transfer(source, destination, 100, headers=headers), first)
+        for recipient, amount in ((destination, 200), (other, 100)):
+            status, body = self.transfer(source, recipient, amount, headers=headers)
+            self.assertEqual((status, body["error"]["code"]), (409, "idempotency_conflict"))
+        self.assertEqual((self.balance(source), self.balance(destination)), (400, 100))
+
+    def test_idempotency_keys_are_scoped_to_operation_and_source_account(self):
+        source, destination = self.create(), self.create("Ravi")
+        headers = {"Idempotency-Key": "same-key"}
+        self.assertEqual(self.deposit(source, 100, headers=headers)[0], 200)
+        self.assertEqual(self.deposit(destination, 100, headers=headers)[0], 200)
+        self.assertEqual(self.transfer(source, destination, 10, headers=headers)[0], 201)
+        self.assertEqual(self.transfer(destination, source, 20, headers=headers)[0], 201)
+        self.assertEqual((self.balance(source), self.balance(destination)), (110, 90))
+
+    def test_refused_requests_do_not_consume_idempotency_key(self):
+        source, destination = self.create(), self.create("Ravi")
+        headers = {"Idempotency-Key": "try-again"}
+        self.assertEqual(self.transfer(source, destination, 100, headers=headers)[0], 409)
+        self.deposit(source, 100)
+        self.assertEqual(self.transfer(source, destination, 100, headers=headers)[0], 201)
+        self.assertEqual((self.balance(source), self.balance(destination)), (0, 100))
+
+    def test_concurrent_duplicate_deposits_apply_once(self):
+        account = self.create()
+        barrier = threading.Barrier(8)
+
+        def deposit_once(_):
+            barrier.wait(timeout=5)
+            return self.deposit(account, 100, headers={"Idempotency-Key": "parallel-deposit"})
+
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            results = list(pool.map(deposit_once, range(8)))
+        self.assertTrue(all(result == results[0] for result in results))
+        self.assertEqual(results[0][0], 200)
+        self.assertEqual(self.balance(account), 100)
+
+    def test_concurrent_duplicate_transfers_apply_once(self):
+        source, destination = self.create(), self.create("Ravi")
+        self.deposit(source, 100)
+        barrier = threading.Barrier(8)
+
+        def transfer_once(_):
+            barrier.wait(timeout=5)
+            return self.transfer(source, destination, 100, headers={"Idempotency-Key": "parallel-transfer"})
+
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            results = list(pool.map(transfer_once, range(8)))
+        self.assertTrue(all(result == results[0] for result in results))
+        self.assertEqual(results[0][0], 201)
+        self.assertEqual((self.balance(source), self.balance(destination)), (0, 100))
+        with self.server.wallet.database.connection() as connection:
+            self.assertEqual(connection.execute("SELECT COUNT(*) FROM transfers").fetchone()[0], 1)
+
+    def test_competing_credits_respect_maximum_balance(self):
+        source, other, destination = self.create(), self.create("Ravi"), self.create("Nia")
+        self.deposit(source, 100)
+        self.deposit(other, 100)
+        self.deposit(destination, MAX_BALANCE_PAISE - 100)
+        barrier = threading.Barrier(2)
+
+        def credit(account):
+            barrier.wait(timeout=5)
+            return self.transfer(account, destination, 100)
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            results = list(pool.map(credit, (source, other)))
+        self.assertEqual(sorted(status for status, _ in results), [201, 409])
+        self.assertEqual(self.balance(destination), MAX_BALANCE_PAISE)
+        self.assertEqual(self.balance(source) + self.balance(other), 100)
+
+    def test_receipt_write_failure_rolls_back_entire_transfer(self):
+        source, destination = self.create(), self.create("Ravi")
+        self.deposit(source, 100)
+        with self.server.wallet.database.connection() as connection:
+            connection.execute("CREATE TRIGGER fail_receipt BEFORE INSERT ON operation_receipts BEGIN SELECT RAISE(ABORT, 'simulated write failure'); END")
+        with self.assertLogs("wallet.server", level="ERROR"):
+            status, body = self.transfer(source, destination, 100, headers={"Idempotency-Key": "rollback"})
+        self.assertEqual((status, body["error"]["code"]), (500, "internal_error"))
+        self.assertEqual((self.balance(source), self.balance(destination)), (100, 0))
+        with self.server.wallet.database.connection() as connection:
+            self.assertEqual(connection.execute("SELECT COUNT(*) FROM transfers").fetchone()[0], 0)
+            self.assertEqual(connection.execute("SELECT COUNT(*) FROM operation_receipts").fetchone()[0], 0)
+
+    def test_database_constraint_rejects_invalid_balance(self):
+        account = self.create()
+        with self.server.wallet.database.connection() as connection:
+            for amount in (-1, MAX_BALANCE_PAISE + 1, 1.5):
+                with self.subTest(amount=amount), self.assertRaises(sqlite3.IntegrityError):
+                    connection.execute("UPDATE accounts SET balance_paise = ? WHERE id = ?", (amount, account))
+
+    def test_invalid_idempotency_keys(self):
+        account = self.create()
+        for key in ("", "contains space", "x" * 129):
+            status, body = self.deposit(account, 1, headers={"Idempotency-Key": key})
+            self.assertEqual((status, body["error"]["code"]), (400, "invalid_idempotency_key"))
+
+    def test_successful_receipts_survive_server_restart(self):
+        account = self.create()
+        headers = {"Idempotency-Key": "persistent-receipt"}
+        first = self.deposit(account, 100, headers=headers)
+        self.stop_server()
+        self.start_server()
+        self.assertEqual(self.deposit(account, 100, headers=headers), first)
+        self.assertEqual(self.balance(account), 100)
 
 
 if __name__ == "__main__":
