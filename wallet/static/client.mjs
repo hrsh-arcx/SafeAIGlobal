@@ -13,7 +13,12 @@ export class ApiError extends Error {
 }
 
 export class ApiClient {
-  constructor(fetcher = globalThis.fetch, timeoutMs = 10000) {
+  constructor(
+    fetcher = (...args) => globalThis.fetch(...args),
+    timeoutMs = 10000,
+  ) {
+    // Native browser fetch requires its global receiver. Calling a saved
+    // reference as this.fetcher(...) would bind it to this ApiClient instead.
     this.fetcher = fetcher;
     this.timeoutMs = timeoutMs;
   }
@@ -31,7 +36,19 @@ export class ApiClient {
         ...(body === undefined ? {} : { body: JSON.stringify(body) }),
         signal: controller.signal,
       });
-      const data = await response.json();
+      let data;
+      try {
+        data = await response.json();
+      } catch {
+        throw new ApiError(
+          "The server returned an unexpected response. Refresh the page and try again.",
+          {
+            ambiguous: body !== undefined,
+            code: "invalid_response",
+            requestId: response.headers.get("X-Request-ID"),
+          },
+        );
+      }
       if (!response.ok) {
         throw new ApiError(
           data.error?.message || "The request could not be completed.",

@@ -6,6 +6,33 @@ import {
   SubmissionTracker,
 } from "../wallet/static/client.mjs";
 
+test("the default fetch runs with its browser global receiver", async (t) => {
+  const calls = [];
+  t.mock.method(globalThis, "fetch", function (path, options) {
+    if (this !== globalThis) throw new TypeError("Illegal invocation");
+    calls.push({ path, options });
+    return Promise.resolve(new Response('{"accounts":[]}', { status: 200 }));
+  });
+  const client = new ApiClient();
+  assert.deepEqual(await client.request("/api/accounts"), { accounts: [] });
+  assert.equal(calls.length, 1);
+});
+
+test("a non-JSON response is described separately from a connection failure", async () => {
+  const client = new ApiClient(
+    async () => new Response("<html>Error</html>", { status: 502 }),
+  );
+  await assert.rejects(
+    client.request("/api/accounts", { body: { name: "Asha" } }),
+    (error) => {
+      assert.equal(error.code, "invalid_response");
+      assert.equal(error.ambiguous, true);
+      assert.match(error.message, /unexpected response/);
+      return true;
+    },
+  );
+});
+
 test("an unchanged ambiguous submission keeps its key; a new submission gets a new one", () => {
   let next = 0;
   const tracker = new SubmissionTracker(() => `key-${++next}`);

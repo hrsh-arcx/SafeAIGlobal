@@ -1,4 +1,4 @@
-import { ApiClient, SubmissionTracker } from "/client.mjs";
+import { ApiClient, ApiError, SubmissionTracker } from "/client.mjs";
 import { formatPaise, parseRupees } from "/money.mjs";
 
 const byId = (id) => document.getElementById(id);
@@ -220,13 +220,16 @@ async function refreshAccounts() {
     byId("last-updated").textContent =
       `Updated ${new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit" }).format(new Date())}`;
     return true;
-  } catch {
+  } catch (error) {
     if (version !== state.refreshVersion) return false;
     byId("connection-state").dataset.state = "error";
-    byId("connection-label").textContent = "Connection lost";
-    byId("connection-status").textContent = state.loaded
-      ? "We couldn't refresh your wallets. Displayed balances may be out of date. Check the server connection and select Refresh."
-      : "We couldn't load your wallets. Make sure the server is running, then select Refresh to try again.";
+    byId("connection-label").textContent = "Refresh needed";
+    const detail =
+      error instanceof ApiError
+        ? error.message
+        : "The dashboard couldn't display the response. Reload the page and try again.";
+    byId("connection-status").textContent =
+      `${state.loaded ? "We couldn't refresh your wallets. Displayed balances may be out of date." : "We couldn't load your wallets."} ${detail} Select Refresh to retry.`;
     byId("connection-status").hidden = false;
     byId("last-updated").textContent = "Refresh needed";
     if (!state.loaded) {

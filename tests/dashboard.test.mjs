@@ -1,14 +1,24 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { spawn } from "node:child_process";
+import { once } from "node:events";
+import { tmpdir } from "node:os";
+import { basename, dirname, join, resolve } from "node:path";
+import { createInterface } from "node:readline";
 import { Window } from "happy-dom";
-import { ApiClient, SubmissionTracker } from "../wallet/static/client.mjs";
 import { formatPaise, parseRupees } from "../wallet/static/money.mjs";
 
 const html = await readFile(
   new URL("../wallet/static/index.html", import.meta.url),
   "utf8",
 );
+const clientScript = (
+  await readFile(
+    new URL("../wallet/static/client.mjs", import.meta.url),
+    "utf8",
+  )
+).replace(/^export /gm, "");
 const script = (
   await readFile(new URL("../wallet/static/app.js", import.meta.url), "utf8")
 ).replace(/^import .+ from ["'][^"']+["'];\r?$/gm, "");
@@ -40,14 +50,16 @@ async function dashboard(t, fetcher) {
     window.close();
   });
   window.document.write(html);
-  // Execute the actual dashboard code with its modules injected. This is an
-  // in-process DOM test; it makes no browser or external service connection.
-  window.ApiClient = class extends ApiClient {
-    constructor() {
-      super(fetcher);
-    }
-  };
-  window.SubmissionTracker = SubmissionTracker;
+  // Exercise the actual default client in the window context, including the
+  // native fetch receiver requirement. No real browser connection is needed.
+  window.testFetch = fetcher;
+  window.eval(`globalThis.fetch = function (...args) {
+    if (this !== globalThis) throw new TypeError("Illegal invocation");
+    return globalThis.testFetch(...args);
+  };`);
+  window.eval(
+    `${clientScript}\nObject.assign(globalThis, { ApiClient, ApiError, SubmissionTracker });`,
+  );
   window.formatPaise = formatPaise;
   window.parseRupees = parseRupees;
   window.eval(script);
@@ -173,6 +185,83 @@ test("failed initial loading keeps balances unavailable and shows a reconnect me
   assert.match(element("connection-status").textContent, /couldn't load/);
   assert.equal(element("total-balance").textContent, "—");
   assert.equal(element("connection-state").dataset.state, "error");
+});
+
+test("a database configuration failure displays the actual API message", async (t) => {
+  const { element } = await dashboard(t, async () =>
+    response(
+      {
+        error: {
+          code: "storage_not_configured",
+          message: "Persistent wallet storage is not configured.",
+        },
+      },
+      503,
+    ),
+  );
+  assert.match(
+    element("connection-status").textContent,
+    /Persistent wallet storage is not configured/,
+  );
+  assert.doesNotMatch(
+    element("connection-status").textContent,
+    /Make sure the server is running/,
+  );
+});
+
+test("the default dashboard client creates and funds an account through the real Python API", async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), "wallet-dashboard-"));
+  const server = spawn(
+    "python",
+    ["-m", "wallet", "--port", "0", "--db", join(directory, "wallet.sqlite3")],
+    {
+      cwd: new URL("..", import.meta.url),
+      stdio: ["ignore", "pipe", "ignore"],
+    },
+  );
+  t.after(async () => {
+    if (server.exitCode === null) {
+      const stopped = once(server, "close");
+      server.kill();
+      await stopped;
+    }
+    assert.equal(dirname(resolve(directory)), resolve(tmpdir()));
+    assert.match(basename(directory), /^wallet-dashboard-/);
+    await rm(directory, { recursive: true, force: true });
+  });
+  const output = createInterface({ input: server.stdout });
+  const startup = new Promise((resolve, reject) => {
+    server.once("error", reject);
+    server.once("exit", (code) =>
+      reject(new Error(`Wallet startup exited with ${code}`)),
+    );
+    output.on("line", (line) => {
+      if (line.startsWith("Wallet Playground: "))
+        resolve(line.slice("Wallet Playground: ".length));
+    });
+  });
+  const address = await startup;
+  const { element, submit } = await dashboard(t, (path, options) =>
+    fetch(new URL(path, address), {
+      ...options,
+      signal: undefined, // Bridge the DOM and Node AbortSignal realms.
+    }),
+  );
+  assert.equal(element("connection-state").dataset.state, "connected");
+  element("new-account").click();
+  element("account-name").value = "Regression wallet";
+  submit("create-form");
+  await eventually(() =>
+    assert.equal(element("account-count").textContent, "1"),
+  );
+  assert.match(element("account-list").textContent, /Regression wallet/);
+  element("deposit-amount").value = "0.29";
+  submit("deposit-form");
+  await eventually(() =>
+    assert.equal(element("total-balance").textContent, "₹0.29"),
+  );
+  const stored = await (await fetch(new URL("/api/accounts", address))).json();
+  assert.equal(stored.accounts[0].balance_paise, 29);
 });
 
 test("an ambiguous transfer retries its receipt even after the source balance is spent", async (t) => {
