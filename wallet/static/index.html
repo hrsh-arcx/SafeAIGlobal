@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f5f4ef">
+  <meta name="description" content="A small, local wallet demo with precise balances and atomic transfers.">
+  <title>Wallet Playground</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/styles.css">
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to wallets</a>
+  <div class="page-shell">
+    <header class="site-header">
+      <a class="brand" href="/" aria-label="Wallet Playground home"><span class="brand-mark" aria-hidden="true">w<span>·</span></span><span>Wallet<span class="brand-light"> Playground</span></span></a>
+      <span class="environment"><span class="status-dot" aria-hidden="true"></span> Local demo <span class="environment-divider">/</span> INR</span>
+    </header>
+
+    <main id="main">
+      <section class="intro" aria-labelledby="page-title">
+        <div>
+          <p class="eyebrow">A SMALL WALLET API</p>
+          <h1 id="page-title">Everything<br>in <span>balance.</span></h1>
+          <p class="intro-copy">A simple place to create accounts, add funds,<br class="desktop-break"> and move money. Every paise accounted for.</p>
+        </div>
+        <aside class="overview" aria-label="Wallet overview">
+          <div class="overview-top"><span class="eyebrow">TOTAL BALANCE</span><span class="overview-icon" aria-hidden="true">↗</span></div>
+          <p id="total-balance" class="total-balance">₹0.00</p>
+          <p id="account-count" class="overview-note">Loading your accounts…</p>
+          <div class="overview-bottom"><span class="status-dot" aria-hidden="true"></span> Stored locally. Ready when you are.</div>
+        </aside>
+      </section>
+
+      <div id="connection-status" class="connection-status" role="status" aria-live="polite"></div>
+
+      <div class="workspace">
+        <section class="panel accounts-panel" aria-labelledby="accounts-title">
+          <div class="panel-heading">
+            <div><p class="section-number">01 / ACCOUNTS</p><h2 id="accounts-title">Your wallets</h2></div>
+            <button type="button" class="button-quiet" id="refresh"><span aria-hidden="true">↻</span> Refresh</button>
+          </div>
+          <div id="accounts-region" aria-busy="true">
+            <div id="empty-state" class="empty-state"><div class="empty-symbol" aria-hidden="true">+</div><h3 id="empty-title">Getting your wallets</h3><p id="empty-copy">Just a moment while we check your balances.</p></div>
+            <ul id="account-list" class="account-list" aria-label="Accounts and current balances"></ul>
+          </div>
+          <div class="create-section">
+            <h3>Make room for another wallet</h3>
+            <p>Each new account starts at ₹0.00.</p>
+            <form id="create-form">
+              <fieldset>
+                <label for="account-name">Account name</label>
+                <div class="create-row"><input id="account-name" name="name" type="text" maxlength="80" placeholder="e.g. Asha" autocomplete="off" required><button class="button-primary" type="submit" data-label="Create account">Create account <span aria-hidden="true">+</span></button></div>
+              </fieldset>
+              <p class="form-status" id="create-status" role="status" aria-live="polite"></p>
+            </form>
+          </div>
+        </section>
+
+        <section class="panel movement-panel" aria-labelledby="movement-title">
+          <div class="panel-heading"><div><p class="section-number">02 / MONEY MOVEMENT</p><h2 id="movement-title">Put it in motion</h2></div><span class="movement-symbol" aria-hidden="true">⇄</span></div>
+          <div class="tabs" role="tablist" aria-label="Choose a wallet operation">
+            <button id="deposit-tab" type="button" role="tab" aria-selected="true" aria-controls="deposit-panel" tabindex="0">Add funds <span aria-hidden="true">↙</span></button>
+            <button id="transfer-tab" type="button" role="tab" aria-selected="false" aria-controls="transfer-panel" tabindex="-1">Transfer <span aria-hidden="true">↗</span></button>
+          </div>
+
+          <div id="deposit-panel" role="tabpanel" aria-labelledby="deposit-tab">
+            <p class="operation-intro">A little top-up goes a long way.</p>
+            <form id="deposit-form">
+              <fieldset>
+                <label for="deposit-account">Add funds to</label>
+                <select id="deposit-account" name="account" required><option value="">Create an account to get started</option></select>
+                <label for="deposit-amount">Amount in rupees (₹)</label>
+                <div class="amount-field"><span aria-hidden="true">₹</span><input id="deposit-amount" name="amount" type="text" inputmode="decimal" placeholder="0.00" autocomplete="off" aria-describedby="deposit-help deposit-status" required></div>
+                <p id="deposit-help" class="field-help">₹1 = 100 paise. Up to 2 decimal places.</p>
+                <button class="button-primary button-wide" type="submit" data-label="Add funds" disabled>Add funds <span aria-hidden="true">↙</span></button>
+              </fieldset>
+              <p class="form-status" id="deposit-status" role="status" aria-live="polite"></p>
+            </form>
+          </div>
+
+          <div id="transfer-panel" role="tabpanel" aria-labelledby="transfer-tab" hidden>
+            <p class="operation-intro">From one wallet to another, in one step.</p>
+            <form id="transfer-form">
+              <fieldset>
+                <div class="transfer-accounts">
+                  <div><label for="transfer-from">From account</label><select id="transfer-from" name="from" required><option value="">Choose an account</option></select></div>
+                  <div><label for="transfer-to">To account</label><select id="transfer-to" name="to" required><option value="">Choose a recipient</option></select></div>
+                </div>
+                <p id="available-balance" class="field-help available-balance">Create two accounts to make a transfer.</p>
+                <label for="transfer-amount">Amount in rupees (₹)</label>
+                <div class="amount-field"><span aria-hidden="true">₹</span><input id="transfer-amount" name="amount" type="text" inputmode="decimal" placeholder="0.00" autocomplete="off" aria-describedby="transfer-help transfer-status" required></div>
+                <p id="transfer-help" class="field-help">₹1 = 100 paise. Up to 2 decimal places.</p>
+                <button class="button-primary button-wide" type="submit" data-label="Transfer funds" disabled>Transfer funds <span aria-hidden="true">↗</span></button>
+              </fieldset>
+              <p class="form-status" id="transfer-status" role="status" aria-live="polite"></p>
+            </form>
+          </div>
+          <div class="trust-note"><span class="trust-icon" aria-hidden="true">✓</span><div><strong>Small details. Solid foundations.</strong><p>Precise amounts, atomic transfers, and safe retries.</p></div></div>
+        </section>
+      </div>
+
+      <details class="api-guide">
+        <summary>Under the hood <span>Explore the API <span aria-hidden="true">+</span></span></summary>
+        <div class="api-guide-body"><p>This page uses the same API you can call from your terminal. All API amounts are integer paise.</p><ul><li><code>POST /api/accounts</code> — create an account</li><li><code>GET /api/accounts</code> — list accounts</li><li><code>GET /api/accounts/{id}</code> — read a balance</li><li><code>POST /api/accounts/{id}/deposits</code> — add funds</li><li><code>POST /api/transfers</code> — move funds</li></ul><p>See the repository README for request examples and response statuses.</p></div>
+      </details>
+    </main>
+    <footer><span>Wallet Playground <span class="footer-dot">·</span> Built for the essentials.</span><span>A local demo. No real money.</span></footer>
+  </div>
+</body>
+</html>

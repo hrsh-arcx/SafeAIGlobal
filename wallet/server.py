@@ -87,7 +87,7 @@ class WalletHandler(BaseHTTPRequestHandler):
             allowed = "POST"
         elif account_match:
             allowed = "GET"
-        elif path in ("/", "/app.js", "/styles.css"):
+        elif path in ("/", "/app.js", "/money.mjs", "/styles.css"):
             allowed = "GET"
         if allowed is None:
             raise WalletError(404, "not_found", "Route not found.")
@@ -112,6 +112,7 @@ class WalletHandler(BaseHTTPRequestHandler):
             filename, content_type = {
                 "/": ("index.html", "text/html; charset=utf-8"),
                 "/app.js": ("app.js", "text/javascript; charset=utf-8"),
+                "/money.mjs": ("money.mjs", "text/javascript; charset=utf-8"),
                 "/styles.css": ("styles.css", "text/css; charset=utf-8"),
             }[path]
             self.send_bytes(200, (STATIC_DIR / filename).read_bytes(), content_type)
@@ -148,7 +149,7 @@ class WalletHandler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
-        self.send_header("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'")
+        self.send_header("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'")
         for key, value in (headers or {}).items():
             self.send_header(key, value)
         self.end_headers()
