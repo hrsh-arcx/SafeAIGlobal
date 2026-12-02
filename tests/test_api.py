@@ -271,6 +271,33 @@ class WalletAPITests(unittest.TestCase):
         self.assertEqual(self.deposit(account, 100, headers=headers), first)
         self.assertEqual(self.balance(account), 100)
 
+    def test_competing_deposits_respect_maximum_balance(self):
+        account = self.create()
+        self.deposit(account, MAX_BALANCE_PAISE - 100)
+        barrier = threading.Barrier(2)
+
+        def add_funds(_):
+            barrier.wait(timeout=5)
+            return self.deposit(account, 100)
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            results = list(pool.map(add_funds, range(2)))
+        self.assertEqual(sorted(status for status, _ in results), [200, 409])
+        self.assertEqual(self.balance(account), MAX_BALANCE_PAISE)
+
+    def test_demo_assets_are_served_by_the_api_process(self):
+        for path, content_type, marker in (
+            ("/", "text/html", b"Wallet Playground"),
+            ("/styles.css", "text/css", b"@media"),
+            ("/app.js", "text/javascript", b"refreshAccounts"),
+            ("/money.mjs", "text/javascript", b"parseRupees"),
+        ):
+            with self.subTest(path=path), urlopen(self.base_url + path, timeout=5) as response:
+                self.assertEqual(response.status, 200)
+                self.assertEqual(response.headers.get_content_type(), content_type)
+                self.assertIn(marker, response.read())
+        self.assertEqual(self.request("GET", "/../wallet/database.py")[0], 404)
+
 
 if __name__ == "__main__":
     unittest.main()
