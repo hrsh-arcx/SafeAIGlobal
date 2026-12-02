@@ -39,5 +39,7 @@ jobs:
       - run: ruff check .
       - run: ruff format --check .
       - run: python -m unittest discover -v
-      - run: node --test tests/money.test.mjs
+      - run: npm ci
+      - run: npm test
+      - run: npm run format:check
       - run: node --check wallet/static/app.js

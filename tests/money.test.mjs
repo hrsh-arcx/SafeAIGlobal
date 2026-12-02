@@ -3,13 +3,35 @@ import assert from "node:assert/strict";
 import { parseRupees, formatPaise } from "../wallet/static/money.mjs";
 
 test("rupee digits convert exactly to integer paise", () => {
-  for (const [input, expected] of [["500", 50000], ["125.00", 12500], ["0.29", 29], ["1.1", 110], [" 001.05 ", 105], ["90071992547409.91", Number.MAX_SAFE_INTEGER]]) {
+  for (const [input, expected] of [
+    ["500", 50000],
+    ["125.00", 12500],
+    ["0.29", 29],
+    ["1.1", 110],
+    [" 001.05 ", 105],
+    ["90071992547409.91", Number.MAX_SAFE_INTEGER],
+  ]) {
     assert.equal(parseRupees(input), expected);
   }
 });
 
 test("invalid and out-of-range amounts are rejected without rounding", () => {
-  for (const value of ["", "0", "0.00", "-1", "+1", "1.001", "1e3", "1,000", ".50", "1.", "NaN", "Infinity", "90071992547409.92", "999999999999999"]) {
+  for (const value of [
+    "",
+    "0",
+    "0.00",
+    "-1",
+    "+1",
+    "1.001",
+    "1e3",
+    "1,000",
+    ".50",
+    "1.",
+    "NaN",
+    "Infinity",
+    "90071992547409.92",
+    "999999999999999",
+  ]) {
     assert.throws(() => parseRupees(value), undefined, value);
   }
 });

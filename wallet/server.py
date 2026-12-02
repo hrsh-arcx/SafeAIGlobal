@@ -3,9 +3,9 @@
 from http.server import ThreadingHTTPServer
 from pathlib import Path
 
+from .application import create_local_service
 from .http.handler import WalletHandler
 from .persistence.contracts import Database
-from .persistence.sqlite import SQLiteDatabase
 from .services.wallet import WalletService
 
 
@@ -23,6 +23,7 @@ class WalletServer(ThreadingHTTPServer):
         if database is None:
             if database_path is None:
                 raise ValueError("Provide a database path or database adapter")
-            database = SQLiteDatabase(database_path)
-        self.service = WalletService(database)
+            self.service = create_local_service(database_path)
+        else:
+            self.service = WalletService(database)
         super().__init__(address, WalletHandler)

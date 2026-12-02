@@ -4,6 +4,10 @@
 .env*
 data
 tests
+node_modules
+package.json
+package-lock.json
+requirements-dev.txt
 **/__pycache__
 *.sqlite*
 *.db*

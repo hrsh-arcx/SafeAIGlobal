@@ -367,6 +367,7 @@ class WalletAPITests(unittest.TestCase):
             ("/", "text/html", b"Wallet Playground"),
             ("/styles.css", "text/css", b"@media"),
             ("/app.js", "text/javascript", b"refreshAccounts"),
+            ("/client.mjs", "text/javascript", b"SubmissionTracker"),
             ("/money.mjs", "text/javascript", b"parseRupees"),
         ):
             with self.subTest(path=path), urlopen(self.base_url + path, timeout=5) as response:
