@@ -12,6 +12,12 @@ The local app uses Python’s standard library and file-backed SQLite. A separat
 Vercel entry point uses Postgres for durable storage across function instances.
 Both entry points use the same controllers, models, services, and repositories.
 
+**Live demo:** [safeai-wallet.vercel.app](https://safeai-wallet.vercel.app)
+
+The hosted demo uses persistent Neon Postgres. Its demo accounts are shared
+between visitors; use sample data only. Running locally creates your own
+separate SQLite database.
+
 ## Run it on your device
 
 You need **Python 3.11 or newer** and Git. No packages, Node installation, or
@@ -259,9 +265,11 @@ formatting checks.
 
 ## Vercel deployment
 
-The Vercel adapter is prepared; deployment is held while the requested quality
-changes are completed. `api/index.py` reuses the HTTP handler and lazily creates
-the Postgres service from Vercel’s `DATABASE_URL` environment variable.
+The app is deployed at **https://safeai-wallet.vercel.app** with a Neon Free
+database connected to the production environment. `api/index.py` reuses the HTTP
+handler and lazily creates the Postgres service from Vercel’s `DATABASE_URL`
+environment variable. Runtime dependencies are declared in `pyproject.toml`;
+the local SQLite entry point still runs without installing them.
 
 Vercel cannot persist the local SQLite file across function instances. Provision
 a persistent Postgres database (for example, Neon’s free Marketplace plan),
@@ -277,6 +285,10 @@ terms in the Vercel dashboard. Keep preview and production databases separate.
 Secrets belong in Vercel environment variables, never in source control. The
 hosted API returns a clear 503 if storage is missing; it never falls back to an
 ephemeral `/tmp` wallet. Database tables are created on first use.
+
+Live HTTP checks verified account creation, atomic successful/refused transfers,
+concurrent keyed deposits/transfers applying once, mismatched key rejection,
+competing requests preventing overdrafts, and all dashboard assets being served.
 
 ## Deliberate limits and next improvement
 
