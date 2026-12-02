@@ -46,19 +46,17 @@ function notify(title, message, kind = "success") {
     notifications.firstElementChild.remove();
   notifications.append(toast);
   byId("notification-announcer").textContent = `${title}. ${message}`;
-  // Errors stay visible until dismissed. Successes remain while being read.
-  if (kind === "success") {
-    let timer;
-    const schedule = () => {
-      clearTimeout(timer);
-      timer = setTimeout(() => toast.remove(), 8000);
-    };
-    toast.addEventListener("mouseenter", () => clearTimeout(timer));
-    toast.addEventListener("mouseleave", schedule);
-    toast.addEventListener("focusin", () => clearTimeout(timer));
-    toast.addEventListener("focusout", schedule);
-    schedule();
-  }
+  // Pause dismissal while someone is reading or interacting with a notification.
+  let timer;
+  const schedule = () => {
+    clearTimeout(timer);
+    timer = setTimeout(() => toast.remove(), 3000);
+  };
+  toast.addEventListener("mouseenter", () => clearTimeout(timer));
+  toast.addEventListener("mouseleave", schedule);
+  toast.addEventListener("focusin", () => clearTimeout(timer));
+  toast.addEventListener("focusout", schedule);
+  schedule();
 }
 
 function showStatus(type, message, kind = "success") {
