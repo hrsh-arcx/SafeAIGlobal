@@ -10,6 +10,8 @@ MAX_BALANCE_PAISE = 2**53 - 1
 
 
 class Database:
+    account_order = "rowid"
+
     def __init__(self, path):
         self.path = Path(path)
         self.path.parent.mkdir(parents=True, exist_ok=True)

@@ -33,8 +33,8 @@ def reject_constant(value):
 class WalletServer(ThreadingHTTPServer):
     daemon_threads = True
 
-    def __init__(self, address, database_path):
-        self.wallet = Wallet(Database(database_path))
+    def __init__(self, address, database_path=None, *, database=None):
+        self.wallet = Wallet(database if database is not None else Database(database_path))
         super().__init__(address, WalletHandler)
 
 
@@ -77,6 +77,9 @@ class WalletHandler(BaseHTTPRequestHandler):
         LOGGER.exception("Request failed")
         self.send_json(500, {"error": {"code": "internal_error", "message": "The request could not be completed."}})
 
+    def get_wallet(self):
+        return self.server.wallet
+
     def route(self):
         path = urlsplit(self.path).path
         account_match = re.fullmatch(r"/api/accounts/([^/]+)(/deposits)?", path)
@@ -95,15 +98,16 @@ class WalletHandler(BaseHTTPRequestHandler):
             self.send_json(405, {"error": {"code": "method_not_allowed", "message": "Method not allowed for this route."}}, {"Allow": allowed})
             return
 
-        wallet = self.server.wallet
         if path == "/api/accounts":
+            wallet = self.get_wallet()
             if self.command == "GET":
                 self.send_json(200, wallet.list_accounts())
             else:
                 self.send_json(201, wallet.create_account(self.read_json()))
         elif path == "/api/transfers":
-            self.send_json(*wallet.transfer(self.read_json(), self.idempotency_key()))
+            self.send_json(*self.get_wallet().transfer(self.read_json(), self.idempotency_key()))
         elif account_match:
+            wallet = self.get_wallet()
             if account_match[2]:
                 self.send_json(*wallet.deposit(account_match[1], self.read_json(), self.idempotency_key()))
             else:

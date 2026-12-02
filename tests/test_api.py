@@ -21,10 +21,13 @@ class WalletAPITests(unittest.TestCase):
         self.start_server()
 
     def start_server(self):
-        self.server = WalletServer(("127.0.0.1", 0), self.database_path)
+        self.server = self.make_server()
         self.thread = threading.Thread(target=self.server.serve_forever, kwargs={"poll_interval": 0.02}, daemon=True)
         self.thread.start()
         self.base_url = f"http://127.0.0.1:{self.server.server_port}"
+
+    def make_server(self):
+        return WalletServer(("127.0.0.1", 0), self.database_path)
 
     def stop_server(self):
         self.server.shutdown()
@@ -115,7 +118,7 @@ class WalletAPITests(unittest.TestCase):
             self.assertEqual((result[0], result[1]["error"]["code"]), (409, "balance_limit_exceeded"))
         self.assertEqual((self.balance(source), self.balance(destination)), (100, MAX_BALANCE_PAISE))
         with self.server.wallet.database.connection() as connection:
-            self.assertEqual(connection.execute("SELECT COUNT(*) FROM transfers").fetchone()[0], 0)
+            self.assertEqual(connection.execute("SELECT COUNT(*) AS count FROM transfers").fetchone()["count"], 0)
 
     def test_competing_transfers_cannot_overdraw_shared_source(self):
         source = self.create()
@@ -217,7 +220,7 @@ class WalletAPITests(unittest.TestCase):
         self.assertEqual(results[0][0], 201)
         self.assertEqual((self.balance(source), self.balance(destination)), (0, 100))
         with self.server.wallet.database.connection() as connection:
-            self.assertEqual(connection.execute("SELECT COUNT(*) FROM transfers").fetchone()[0], 1)
+            self.assertEqual(connection.execute("SELECT COUNT(*) AS count FROM transfers").fetchone()["count"], 1)
 
     def test_competing_credits_respect_maximum_balance(self):
         source, other, destination = self.create(), self.create("Ravi"), self.create("Nia")
@@ -240,14 +243,17 @@ class WalletAPITests(unittest.TestCase):
         source, destination = self.create(), self.create("Ravi")
         self.deposit(source, 100)
         with self.server.wallet.database.connection() as connection:
-            connection.execute("CREATE TRIGGER fail_receipt BEFORE INSERT ON operation_receipts BEGIN SELECT RAISE(ABORT, 'simulated write failure'); END")
+            self.install_failing_receipt_trigger(connection)
         with self.assertLogs("wallet.server", level="ERROR"):
             status, body = self.transfer(source, destination, 100, headers={"Idempotency-Key": "rollback"})
         self.assertEqual((status, body["error"]["code"]), (500, "internal_error"))
         self.assertEqual((self.balance(source), self.balance(destination)), (100, 0))
         with self.server.wallet.database.connection() as connection:
-            self.assertEqual(connection.execute("SELECT COUNT(*) FROM transfers").fetchone()[0], 0)
-            self.assertEqual(connection.execute("SELECT COUNT(*) FROM operation_receipts").fetchone()[0], 0)
+            self.assertEqual(connection.execute("SELECT COUNT(*) AS count FROM transfers").fetchone()["count"], 0)
+            self.assertEqual(connection.execute("SELECT COUNT(*) AS count FROM operation_receipts").fetchone()["count"], 0)
+
+    def install_failing_receipt_trigger(self, connection):
+        connection.execute("CREATE TRIGGER fail_receipt BEFORE INSERT ON operation_receipts BEGIN SELECT RAISE(ABORT, 'simulated write failure'); END")
 
     def test_database_constraint_rejects_invalid_balance(self):
         account = self.create()

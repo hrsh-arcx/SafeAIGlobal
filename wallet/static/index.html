@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#f5f4ef">
-  <meta name="description" content="A small, local wallet demo with precise balances and atomic transfers.">
+  <meta name="description" content="A small wallet demo with precise balances and atomic transfers.">
   <title>Wallet Playground</title>
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="/styles.css">
@@ -15,7 +15,7 @@
   <div class="page-shell">
     <header class="site-header">
       <a class="brand" href="/" aria-label="Wallet Playground home"><span class="brand-mark" aria-hidden="true">w<span>·</span></span><span>Wallet<span class="brand-light"> Playground</span></span></a>
-      <span class="environment"><span class="status-dot" aria-hidden="true"></span> Local demo <span class="environment-divider">/</span> INR</span>
+      <span class="environment"><span class="status-dot" aria-hidden="true"></span> Demo <span class="environment-divider">/</span> INR</span>
     </header>
 
     <main id="main">
@@ -29,7 +29,7 @@
           <div class="overview-top"><span class="eyebrow">TOTAL BALANCE</span><span class="overview-icon" aria-hidden="true">↗</span></div>
           <p id="total-balance" class="total-balance">₹0.00</p>
           <p id="account-count" class="overview-note">Loading your accounts…</p>
-          <div class="overview-bottom"><span class="status-dot" aria-hidden="true"></span> Stored locally. Ready when you are.</div>
+          <div class="overview-bottom"><span class="status-dot" aria-hidden="true"></span> Balances saved. Ready when you are.</div>
         </aside>
       </section>
 
@@ -106,7 +106,7 @@
         <div class="api-guide-body"><p>This page uses the same API you can call from your terminal. All API amounts are integer paise.</p><ul><li><code>POST /api/accounts</code> — create an account</li><li><code>GET /api/accounts</code> — list accounts</li><li><code>GET /api/accounts/{id}</code> — read a balance</li><li><code>POST /api/accounts/{id}/deposits</code> — add funds</li><li><code>POST /api/transfers</code> — move funds</li></ul><p>See the repository README for request examples and response statuses.</p></div>
       </details>
     </main>
-    <footer><span>Wallet Playground <span class="footer-dot">·</span> Built for the essentials.</span><span>A local demo. No real money.</span></footer>
+    <footer><span>Wallet Playground <span class="footer-dot">·</span> Built for the essentials.</span><span>A demo. No real money.</span></footer>
   </div>
 </body>
 </html>

@@ -31,12 +31,13 @@ def validate_amount(amount):
 
 
 def validate_account_id(account_id):
-    if not isinstance(account_id, str) or not 1 <= len(account_id) <= 128:
+    if (not isinstance(account_id, str) or not 1 <= len(account_id) <= 128
+            or any(ord(character) < 32 or 0xD800 <= ord(character) <= 0xDFFF for character in account_id)):
         raise WalletError(400, "invalid_account_id", "Account IDs must be nonempty strings of at most 128 characters.")
 
 
 def get_account(connection, account_id):
-    row = connection.execute("SELECT * FROM accounts WHERE id = ?", (account_id,)).fetchone()
+    row = connection.execute("SELECT id, name, balance_paise FROM accounts WHERE id = ?", (account_id,)).fetchone()
     if row is None:
         raise WalletError(404, "account_not_found", "Account not found.")
     return dict(row)
@@ -59,7 +60,11 @@ class Wallet:
 
     def list_accounts(self):
         with self.database.connection() as connection:
-            return {"accounts": [dict(row) for row in connection.execute("SELECT * FROM accounts ORDER BY rowid")]}
+            # The order column is a constant supplied by our database adapter.
+            rows = connection.execute(
+                f"SELECT id, name, balance_paise FROM accounts ORDER BY {self.database.account_order}"
+            )
+            return {"accounts": [dict(row) for row in rows]}
 
     def account(self, account_id):
         with self.database.connection() as connection:
